@@ -7,9 +7,11 @@ A production-ready FastAPI application demonstrating best practices with Pydanti
 - **FastAPI** with async/await support
 - **Pydantic v2** for data validation and settings management
 - **SQLAlchemy 2.0** with async ORM
+- **Repository Pattern** for data access abstraction
+- **Unit of Work Pattern** for transaction management
 - **JWT Authentication** with secure token handling
 - **Role-Based Access Control (RBAC)** basics
-- **Comprehensive Testing**: Unit tests, E2E tests
+- **Comprehensive Testing**: Unit tests, integration tests, E2E tests
 - **Structured Logging** with request correlation (X-Request-ID)
 - **Standardized Error Responses** with consistent format
 - **Pagination** with metadata (total, page, size)
@@ -29,13 +31,31 @@ A production-ready FastAPI application demonstrating best practices with Pydanti
 │   │       └── tasks.py
 │   ├── core/            # Core functionality
 │   │   ├── config.py     # Settings management
+│   │   ├── constants/    # Organized constant definitions
+│   │   │   ├── api.py
+│   │   │   ├── config.py
+│   │   │   ├── database.py
+│   │   │   ├── entities.py
+│   │   │   ├── errors.py
+│   │   │   ├── http.py
+│   │   │   ├── logging.py
+│   │   │   ├── messages.py
+│   │   │   ├── response.py
+│   │   │   ├── security.py
+│   │   │   └── status.py
 │   │   ├── security.py  # JWT & password hashing
 │   │   ├── exceptions.py # Custom exceptions
 │   │   ├── responses.py  # Reusable response utilities
 │   │   └── logging_middleware.py
 │   ├── db/              # Database setup
 │   │   ├── base.py
-│   │   └── session.py
+│   │   ├── session.py
+│   │   ├── unit_of_work.py
+│   │   └── repositories/ # Data access layer
+│   │       ├── base.py
+│   │       ├── user_repository.py
+│   │       ├── project_repository.py
+│   │       └── task_repository.py
 │   ├── models/           # SQLAlchemy ORM models
 │   │   ├── user.py
 │   │   ├── project.py
@@ -49,11 +69,16 @@ A production-ready FastAPI application demonstrating best practices with Pydanti
 │   └── main.py          # FastAPI app entry point
 ├── tests/
 │   ├── unit/            # Unit tests
+│   ├── integration/     # Integration tests
 │   ├── e2e/             # End-to-end tests
-│   └── conftest.py      # Pytest fixtures
+│   ├── conftest.py      # Pytest fixtures
+│   └── conftest_docker.py # Docker-based test fixtures
 ├── docs/                 # Documentation
 │   ├── best-practices.md
 │   └── e2e-tests.md
+├── scripts/              # Utility scripts
+│   ├── clean_db.py
+│   └── test_docker.sh
 ├── alembic/             # Database migrations
 ├── Dockerfile
 ├── docker-compose.yml
@@ -150,6 +175,12 @@ pytest
 
 ```bash
 pytest tests/unit/
+```
+
+### Run integration tests only
+
+```bash
+pytest tests/integration/
 ```
 
 ### Run E2E tests only
@@ -281,7 +312,9 @@ pre-commit run --all-files
 The project includes GitHub Actions workflows for:
 
 - Linting and formatting checks
+- Type checking with mypy
 - Unit tests
+- Integration tests
 - E2E tests
 - Docker image building
 
@@ -291,11 +324,14 @@ See `.github/workflows/` for details.
 
 - **Pydantic v2**: Modern validation with better performance and type safety
 - **SQLAlchemy 2.0**: Async-first ORM for better concurrency
+- **Repository Pattern**: Data access abstraction for testability and maintainability
+- **Unit of Work Pattern**: Transaction management and consistency
 - **JWT Authentication**: Stateless, scalable authentication
 - **Service Layer Pattern**: Business logic separated from API routes
 - **DTO Pattern**: Separate Create/Update/Out models for clear API contracts
 - **Strict Validation**: `extra="forbid"` on all input models
 - **Custom Exceptions**: Domain-specific exceptions with proper HTTP mapping
+- **Organized Constants**: Centralized constant definitions for maintainability
 - **DRY & SOLID**: Reusable response utilities, single responsibility, dependency inversion
 
 ## Documentation

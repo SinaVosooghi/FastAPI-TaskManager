@@ -16,11 +16,11 @@ Provide a small, deterministic, high-value E2E test-suite that proves:
 - Observability: validate response headers (X-Request-ID) and standardized error format.
 
 ## Acceptance Criteria (examples)
-- POST /auth/register with valid payload returns 201 and a UserOut shape.
-- POST /projects/ without auth returns 401 with standardized error format `{"detail": {"code": "...", "message": "...", "fields": {}}}`.
-- POST /projects/ with valid JWT returns 201 and project has expected fields.
-- GET /projects/ returns paginated response with `{"items": [...], "meta": {"total": N, "page": 1, "size": N}}`.
-- POST /projects/{id}/tasks with future due_date and active status + missing assignee -> 422 with clear error message.
+- POST /api/v1/auth/register with valid payload returns 201 and a UserOut shape.
+- POST /api/v1/projects/ without auth returns 401 with standardized error format `{"detail": {"code": "...", "message": "...", "fields": {}}}`.
+- POST /api/v1/projects/ with valid JWT returns 201 and project has expected fields.
+- GET /api/v1/projects/ returns paginated response with `{"items": [...], "meta": {"total": N, "page": 1, "size": N}}`.
+- POST /api/v1/projects/{id}/tasks with future due_date and active status + missing assignee -> 422 with clear error message.
 - Requests containing extra fields in the body produce 422 or are rejected per API contract.
 - All responses include X-Request-ID header for tracing.
 
@@ -33,71 +33,71 @@ Provide a small, deterministic, high-value E2E test-suite that proves:
 
 ## Test Environment
 - Use the same app code in tests (ASGI) with an in-memory or temporary SQLite DB (migrations applied in test setup).
-- Use asgi_lifespan.LifespanManager or TestClient for startup/shutdown lifecycle.
+- Use pytest fixtures (conftest.py) with AsyncClient for async test client setup.
 - Tests must be idempotent and isolated. Prefer fixtures to create & tear down DB state.
 - CI should run tests in a container: python:3.11 image, install deps, run migrations, execute tests.
+- Tests use `@pytest.mark.anyio` decorator for async test functions.
 
 ## Example pytest E2E file
 
 ```python
-# tests/e2e/test_e2e.py
+# tests/e2e/test_flows.py
 import pytest
 from datetime import date, timedelta
 from httpx import AsyncClient
-from asgi_lifespan import LifespanManager
-from app.main import app  # your FastAPI app
-from app.core.config import settings
 
 @pytest.mark.anyio
-async def test_register_login_project_task_flow():
-    async with LifespanManager(app):
-        async with AsyncClient(app=app, base_url="http://testserver") as ac:
-            # 1) Register
-            payload = {"username": "sina", "email": "sina@example.com", "password": "Str0ngPass!"}
-            r = await ac.post("/auth/register", json=payload)
-            assert r.status_code == 201
-            user = r.json()
-            assert "id" in user and user["username"] == "sina"
+async def test_register_login_project_task_flow(client: AsyncClient):
+    """Test the complete flow: register -> login -> create project -> create task -> fetch."""
+    # 1) Register
+    payload = {"username": "sina", "email": "sina@example.com", "password": "Str0ngPass!"}
+    r = await client.post("/api/v1/auth/register", json=payload)
+    assert r.status_code == 201
+    user = r.json()
+    assert "id" in user and user["username"] == "sina"
 
-            # 2) Login
-            r = await ac.post("/auth/token", data={"username": "sina", "password": "Str0ngPass!"})
-            assert r.status_code == 200
-            token = r.json()["access_token"]
-            headers = {"Authorization": f"Bearer {token}"}
+    # 2) Login
+    r = await client.post("/api/v1/auth/token", data={"username": "sina", "password": "Str0ngPass!"})
+    assert r.status_code == 200
+    token_data = r.json()
+    assert "access_token" in token_data
+    assert token_data["token_type"] == "bearer"
+    headers = {"Authorization": f"Bearer {token_data['access_token']}"}
 
-            # 3) Create Project (Auth required)
-            proj_payload = {"name": "e2e Project", "description": "E2E test project"}
-            r = await ac.post("/projects/", json=proj_payload, headers=headers)
-            assert r.status_code == 201
-            project = r.json()
-            project_id = project["id"]
+    # 3) Create Project (Auth required)
+    proj_payload = {"name": "e2e Project", "description": "E2E test project"}
+    r = await client.post("/api/v1/projects/", json=proj_payload, headers=headers)
+    assert r.status_code == 201
+    project = r.json()
+    assert "id" in project
+    project_id = project["id"]
 
-            # 4) Create invalid Task (active + no assignee -> should fail)
-            task_payload = {
-                "title": "Task without assignee",
-                "status": "active",
-                "priority": 3,
-                "due_date": (date.today() + timedelta(days=7)).isoformat()
-            }
-            r = await ac.post(f"/projects/{project_id}/tasks", json=task_payload, headers=headers)
-            assert r.status_code == 422
-            assert "assignee_id" in r.json()["detail"][0]["msg"] or "assignee" in str(r.json())
+    # 4) Create invalid Task (active + no assignee -> should fail)
+    task_payload = {
+        "title": "Task without assignee",
+        "status": "active",
+        "priority": 3,
+        "due_date": (date.today() + timedelta(days=7)).isoformat()
+    }
+    r = await client.post(f"/api/v1/projects/{project_id}/tasks", json=task_payload, headers=headers)
+    assert r.status_code == 422
+    error_detail = r.json()["detail"]
+    assert "assignee_id" in str(error_detail).lower() or "assignee" in str(error_detail).lower()
 
-            # 5) Create valid Task (provide assignee_id)
-            # Note: assume the creating user has id 1 (or fetch user id earlier)
-            task_payload["assignee_id"] = user["id"]
-            r = await ac.post(f"/projects/{project_id}/tasks", json=task_payload, headers=headers)
-            assert r.status_code == 201
-            task = r.json()
-            assert task["title"] == "Task without assignee"
+    # 5) Create valid Task (provide assignee_id)
+    task_payload["assignee_id"] = user["id"]
+    r = await client.post(f"/api/v1/projects/{project_id}/tasks", json=task_payload, headers=headers)
+    assert r.status_code == 201
+    task = r.json()
+    assert task["title"] == "Task without assignee"
 
-            # 6) Fetch tasks (paginated response)
-            r = await ac.get(f"/projects/{project_id}/tasks", headers=headers)
-            assert r.status_code == 200
-            response = r.json()
-            assert "items" in response
-            assert "meta" in response
-            assert response["meta"]["total"] >= 1
+    # 6) Fetch tasks (paginated response)
+    r = await client.get(f"/api/v1/projects/{project_id}/tasks", headers=headers)
+    assert r.status_code == 200
+    response = r.json()
+    assert "items" in response
+    assert "meta" in response
+    assert response["meta"]["total"] >= 1
 ```
 
 ## CI Integration
